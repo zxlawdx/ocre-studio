@@ -170,6 +170,10 @@ def exercise_workspace(window, saved: Path, screenshot: Path | None) -> None:
     """Exercise folder tabs, ROI, queue, versioned results and project reopen."""
 
     def click(selector: str) -> None:
+        wait_for(
+            window,
+            f"Boolean(document.querySelector({selector!r})) && !document.querySelector({selector!r}).disabled",
+        )
         window.evaluate_js(f"document.querySelector({selector!r}).click()")
 
     def snapshot(label: str) -> None:
@@ -491,12 +495,19 @@ def main() -> None:
                         "document.getElementById('dimensions')?.textContent.includes('CPU')",
                         timeout=180,
                     )
+                    wait_for(
+                        window,
+                        "document.querySelector('.top [data-action=export]').disabled === false",
+                    )
                     window.evaluate_js(
                         "document.querySelector('.top [data-action=export]').click()"
                     )
                     wait_for(
                         window,
-                        "document.querySelector('#status').textContent.startsWith('Imagem salva')",
+                        (
+                            "document.querySelector('#status').textContent.startsWith('Imagem salva') && "
+                            "document.querySelector('#status').textContent.includes('primeira-etapa.png')"
+                        ),
                     )
                     window.evaluate_js("""
                         document.querySelector('[name=technique][value=estrutural]').checked = true;
@@ -507,12 +518,19 @@ def main() -> None:
                         "document.querySelector('#maps').selectedOptions[0]?.textContent === 'Etapa 2 · Realce de estruturas'",
                         timeout=180,
                     )
+                    wait_for(
+                        window,
+                        "document.querySelector('.top [data-action=export]').disabled === false",
+                    )
                     window.evaluate_js(
                         "document.querySelector('.top [data-action=export]').click()"
                     )
                     wait_for(
                         window,
-                        "document.querySelector('#status').textContent.startsWith('Imagem salva')",
+                        (
+                            "document.querySelector('#status').textContent.startsWith('Imagem salva') && "
+                            "document.querySelector('#status').textContent.includes('dois-realces.png')"
+                        ),
                     )
                     with (
                         Image.open(export_dir / "primeira-etapa.png") as first,
@@ -532,7 +550,11 @@ def main() -> None:
                     window.evaluate_js("""
                         document.querySelector('[data-action=reset]').click();
                     """)
-                    wait_for(window, "document.querySelector('#maps').value === 'original'")
+                    wait_for(
+                        window,
+                        "document.querySelector('#maps').value === 'original' && "
+                        "document.querySelector('.viewport').getAttribute('aria-busy') === 'false'",
+                    )
                     assert window.evaluate_js("document.querySelector('#maps').options.length") == 3
                     window.evaluate_js("""
                         document.querySelector('[name=technique][value=combinado]').checked = true;
