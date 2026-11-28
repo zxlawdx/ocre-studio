@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.3
+
+- **Salvar imagem** grava a etapa ativa em PNG, JPEG ou TIFF no destino escolhido.
+- Realces sucessivos usam a etapa ativa como entrada. O seletor em Resultados recupera o original e as etapas anteriores.
+- Ctrl+S atualiza o projeto, com abas e edição por fotografia. O explorador navega por pastas aninhadas.
+- O guia explica os controles, os presets e a sequência de realce e salvamento.
+- Os arquivos Kokentau ficam disponíveis ao lado dos instaladores, com os hashes publicados. Abra **Detalhes técnicos → Instalar modelos…** para provisioná-los.
+
 ## Em desenvolvimento
 
 - Inicialização do repositório e definição das regras de preservação de originais e materiais de pesquisa.

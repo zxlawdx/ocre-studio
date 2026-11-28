@@ -31,3 +31,20 @@ def test_provisioned_weights_change_the_hybrid_output() -> None:
     assert np.array_equal(native["combinado"][~roi], pixels[~roi])
     assert np.array_equal(adaptive[~roi], pixels[~roi])
     assert not np.array_equal(native["combinado"][roi], classical["combinado"][roi])
+
+
+def test_frozen_registry_uses_user_data_and_honors_explicit_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    from vela.database import app_data_dir
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Ocre-Studio.exe"))
+    monkeypatch.delenv("OCRE_MODEL_DIR", raising=False)
+    assert NativeModelRegistry().directory == app_data_dir("Ocre-Studio") / "models/kokentau"
+
+    override = tmp_path / "diagnostics"
+    monkeypatch.setenv("OCRE_MODEL_DIR", str(override))
+    assert NativeModelRegistry().directory == override

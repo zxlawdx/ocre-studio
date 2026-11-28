@@ -7,8 +7,6 @@ import json
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from apps.model_library.native import V7_PAYLOAD, NativeModelRegistry
-from apps.model_library.service import MAX_ENTRY, V7_FILES, V8_FILES
 from tools.release_artifacts import digest
 
 TAG = "kokentau-v8.2-models"
@@ -27,6 +25,8 @@ def make_zip(path: Path, files: dict[str, bytes]) -> None:
 
 def build(out: Path) -> None:
     """Copy exact tensors and generate public metadata without historical ROIs."""
+    from apps.model_library.native import V7_PAYLOAD, NativeModelRegistry
+
     registry = NativeModelRegistry()
     model = registry.model("cpu")
     out.mkdir(parents=True, exist_ok=True)
@@ -58,6 +58,9 @@ def build(out: Path) -> None:
 
 def recover(bundle: Path, out: Path, manifest: Path) -> None:
     """Recover only authorized model files from a previously published bundle."""
+    from apps.model_library.native import V7_PAYLOAD
+    from apps.model_library.service import MAX_ENTRY, V7_FILES, V8_FILES
+
     out.mkdir(parents=True, exist_ok=True)
     with ZipFile(bundle) as archive:
         for version, names, destination in (

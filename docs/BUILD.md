@@ -20,7 +20,7 @@ O self-test do commit fixado tenta um novo bind imediatamente após fechar o ser
 
 ## Recursos Kokentau
 
-Os dois ZIPs públicos são baixados da release de modelos `kokentau-v8.2-models`. Seus SHA-256 estão no manifesto fixado em `docs/manifests/kokentau-v8.2.json`. O provisionador verifica o conteúdo, carrega os tensores com `weights_only=True` e grava os arquivos em um diretório temporário do runner. A validação consulta o diretório externo indicado por OCRE_MODEL_DIR. Os pesos são instalados separadamente. Em aplicativos congelados, configure `OCRE_MODEL_DIR` ou provisione a subpasta `models/kokentau` dos dados do aplicativo. O pacote público tem uma ROI vazia e exclui a metadata privada do lote, imagens, histórico de treinamento e datasets.
+Os ZIPs públicos do Kokentau têm SHA-256 fixados em `docs/manifests/kokentau-v8.2.json` e são anexados à release. No aplicativo instalado, abra **Detalhes técnicos → Instalar modelos…** e selecione os ZIPs de checkpoints e de metadados. O provisionador carrega os tensores com `weights_only=True` e o editor usa os recursos no diretório de dados do usuário. Os instaladores distribuem o aplicativo. A validação dos binários usa os modelos externos verificados e roda sem acesso à internet. Para desenvolvimento ou diagnóstico, use `OCRE_MODEL_DIR` ou `python -m tools.provision_kokentau PACOTE_V7.zip PACOTE_V8.zip`. A ROI pública é vazia.
 
 O workflow usa `buildapp --plugins` para excluir bindings Qt dos perfis GTK e WebView2, mesmo quando os imports opcionais forem detectados pelo empacotador. Ele preserva os avisos das bibliotecas GTK encontradas no sistema de build. A sessão de teste Linux usa um barramento D-Bus isolado e renderização por software.
 
