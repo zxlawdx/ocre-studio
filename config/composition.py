@@ -1,6 +1,8 @@
 """State and long-running jobs shared by the Vela editor views."""
 
 from dataclasses import dataclass, field
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
 
 from vela.jobs import JobManager
@@ -34,6 +36,10 @@ class Workspace:
     standalone_view: Session = field(default_factory=Session)
     native_models: NativeModelRegistry = field(default_factory=NativeModelRegistry)
     document: ImageDocument | None = None
+    project_path: Path | None = None
+    scratch: TemporaryDirectory = field(
+        default_factory=lambda: TemporaryDirectory(prefix="ocre-edits-")
+    )
     model: KokentauModel | None = None
 
     def close(self) -> None:
@@ -42,6 +48,7 @@ class Workspace:
         self.batch_jobs.shutdown()
         self.inference_jobs.shutdown()
         self.jobs.shutdown()
+        self.scratch.cleanup()
         self.native_models.clear()
         self.model = None
         self.document = None

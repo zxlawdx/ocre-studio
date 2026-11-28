@@ -194,6 +194,7 @@ def exercise_workspace(window, saved: Path, screenshot: Path | None) -> None:
     wait_for(window, "document.querySelector('#project-title').textContent === 'Estudo de teste'")
     snapshot("projetos")
     click("#explorer summary")
+    wait_for(window, "Boolean(document.querySelector('#explorer details details summary'))")
     assert window.evaluate_js("""
         (() => {
             const summary = document.querySelector('#explorer summary');
@@ -208,9 +209,21 @@ def exercise_workspace(window, saved: Path, screenshot: Path | None) -> None:
         photo.focus();
         photo.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
     """)
-    wait_for(window, "document.querySelector('#filename').textContent === 'painel-claro.png'")
-    click('#gallery [data-photo="Painel 01/painel-escuro.png"]')
-    wait_for(window, "document.querySelector('#filename').textContent === 'painel-escuro.png'")
+    wait_for(
+        window,
+        "document.querySelector('#filename').textContent === 'painel-claro.png' && "
+        "document.querySelector('.viewport').getAttribute('aria-busy') === 'false'",
+    )
+    click("#explorer details details summary")
+    wait_for(
+        window, "Boolean(document.querySelector('#explorer [data-photo$=\"painel-escuro.png\"]'))"
+    )
+    click('#explorer [data-photo="Painel 01/Detalhes/painel-escuro.png"]')
+    wait_for(
+        window,
+        "document.querySelector('#filename').textContent === 'painel-escuro.png' && "
+        "document.querySelector('.viewport').getAttribute('aria-busy') === 'false'",
+    )
     assert window.evaluate_js("document.querySelectorAll('.document-tab').length") == 2
     assert window.evaluate_js("""
         (() => {
@@ -286,8 +299,12 @@ def exercise_workspace(window, saved: Path, screenshot: Path | None) -> None:
     click("#tool-enhance")
     snapshot("roi")
     click(".apply-button")
-    wait_for(window, "document.querySelector('#result-list [data-result]') !== null", timeout=45)
-    wait_for(window, "document.querySelector('#status').textContent === 'Pronto'")
+    wait_for(
+        window,
+        "document.querySelector('#maps').selectedOptions[0]?.textContent.startsWith('Etapa 1')",
+        timeout=45,
+    )
+    wait_for(window, "document.querySelector('#status').textContent.startsWith('Realce aplicado')")
     assert window.evaluate_js("""
         (() => {
             const provenance = document.querySelector('dl#provenance');
@@ -346,6 +363,13 @@ def exercise_workspace(window, saved: Path, screenshot: Path | None) -> None:
     click('.menubar [data-action="save-project"]')
     wait_for(window, "document.querySelector('#status').textContent === 'Projeto salvo.'")
     assert saved.is_file()
+    assert saved.with_name(f".{saved.name}.dados").is_dir()
+    window.evaluate_js("""
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 's', ctrlKey: true, cancelable: true
+        }));
+    """)
+    wait_for(window, "document.querySelector('#status').textContent === 'Projeto salvo.'")
     click('.menubar [data-action="close-project"]')
     wait_for(window, "document.querySelector('#project-heading').textContent === 'Sem projeto'")
     click('.workspaces [data-panel="projects"]')
@@ -355,7 +379,7 @@ def exercise_workspace(window, saved: Path, screenshot: Path | None) -> None:
     wait_for(
         window, "document.querySelector('#project-heading')?.textContent === 'Estudo de teste'"
     )
-    click('#gallery [data-photo="Painel 01/painel-escuro.png"]')
+    click('#gallery [data-photo="Painel 01/Detalhes/painel-escuro.png"]')
     wait_for(
         window,
         "document.querySelector('#result-list [data-result]') !== null && "
@@ -385,7 +409,9 @@ def main() -> None:
         panel = source.parent / "Painel 01"
         panel.mkdir()
         Image.fromarray(255 - noise).save(panel / "painel-claro.png")
-        Image.fromarray(noise // 2).save(panel / "painel-escuro.png")
+        nested = panel / "Detalhes"
+        nested.mkdir()
+        Image.fromarray(noise // 2).save(nested / "painel-escuro.png")
         app = create_app()
 
         def probe() -> None:
@@ -401,9 +427,18 @@ def main() -> None:
                 if width >= 1920 and height >= 1080 and options.screenshot:
                     window.toggle_fullscreen()
                 saved = source.parent / "estudo.ocre"
-                app.bridge._file = lambda description, **_kwargs: (
-                    saved if "*.ocre" in description else source
+                export_dir = source.parent / ".exportacoes"
+                export_dir.mkdir()
+                exports = iter(
+                    export_dir / name for name in ("primeira-etapa.png", "dois-realces.png")
                 )
+
+                def pick_file(description: str, **kwargs) -> Path:
+                    if "*.ocre" in description:
+                        return saved
+                    return next(exports) if kwargs.get("save_as") else source
+
+                app.bridge._file = pick_file
                 app.bridge._folder = lambda: source.parent
                 wait_for(window, "Boolean(document.querySelector('.studio-home, #ocre-editor'))")
                 if options.screenshot and window.evaluate_js(
@@ -448,7 +483,7 @@ def main() -> None:
                     )
                     wait_for(
                         window,
-                        "document.getElementById('maps')?.value === 'combinado'",
+                        "document.getElementById('maps').selectedOptions[0]?.textContent === 'Etapa 1 · Realce combinado'",
                         timeout=180,
                     )
                     wait_for(
@@ -456,6 +491,52 @@ def main() -> None:
                         "document.getElementById('dimensions')?.textContent.includes('CPU')",
                         timeout=180,
                     )
+                    window.evaluate_js(
+                        "document.querySelector('.top [data-action=export]').click()"
+                    )
+                    wait_for(
+                        window,
+                        "document.querySelector('#status').textContent.startsWith('Imagem salva')",
+                    )
+                    window.evaluate_js("""
+                        document.querySelector('[name=technique][value=estrutural]').checked = true;
+                        document.querySelector('.apply-button').click();
+                    """)
+                    wait_for(
+                        window,
+                        "document.querySelector('#maps').selectedOptions[0]?.textContent === 'Etapa 2 · Realce de estruturas'",
+                        timeout=180,
+                    )
+                    window.evaluate_js(
+                        "document.querySelector('.top [data-action=export]').click()"
+                    )
+                    wait_for(
+                        window,
+                        "document.querySelector('#status').textContent.startsWith('Imagem salva')",
+                    )
+                    with (
+                        Image.open(export_dir / "primeira-etapa.png") as first,
+                        Image.open(export_dir / "dois-realces.png") as combined,
+                    ):
+                        original_pixels = np.asarray(first).astype(np.int16)
+                        combined_pixels = np.asarray(combined).astype(np.int16)
+                        assert not np.array_equal(original_pixels, combined_pixels)
+                        assert np.any(combined_pixels[..., 0] != combined_pixels[..., 2])
+                        unclipped = (combined_pixels > 0).all(axis=2) & (combined_pixels < 255).all(
+                            axis=2
+                        )
+                        np.testing.assert_array_equal(
+                            (combined_pixels[..., 0] - combined_pixels[..., 1])[unclipped],
+                            (original_pixels[..., 0] - original_pixels[..., 1])[unclipped],
+                        )
+                    window.evaluate_js("""
+                        document.querySelector('[data-action=reset]').click();
+                    """)
+                    wait_for(window, "document.querySelector('#maps').value === 'original'")
+                    assert window.evaluate_js("document.querySelector('#maps').options.length") == 3
+                    window.evaluate_js("""
+                        document.querySelector('[name=technique][value=combinado]').checked = true;
+                    """)
                 exercise_histogram(window, options.screenshot)
                 if options.workspace:
                     exercise_workspace(window, saved, options.screenshot)

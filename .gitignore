@@ -33,6 +33,7 @@ __pycache__/
 *.tar*
 *.ipynb
 *.ocre
+.*.ocre.dados/
 *.sqlite*
 
 # Provisioned Kokentau payloads are release assets, never source history.

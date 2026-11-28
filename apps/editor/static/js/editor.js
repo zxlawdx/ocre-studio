@@ -149,7 +149,10 @@ export async function mount(root, signal) {
     }
 
     async function saveView() {
-        if (loaded) await api.ocre_view(catalog.photo, viewport.regions, viewport.activeRegion, viewState());
+        if (loaded) {
+            const dirty = await api.ocre_view(catalog.photo, viewport.regions, viewport.activeRegion, viewState());
+            if (catalog.catalog && dirty) catalog.catalog.dirty = true;
+        }
     }
 
     viewport.onRegionLimit = () => report("Use até 16 regiões por fotografia.");
@@ -174,7 +177,7 @@ export async function mount(root, signal) {
     }
 
     function controls() {
-        root.querySelectorAll("[data-document]").forEach((node) => { node.disabled = !loaded || busy; });
+        root.querySelectorAll("[data-document]").forEach((node) => { node.disabled = !loaded || busy || processing.has(catalog.photo); });
         find(".viewport").setAttribute("aria-busy", String(busy || processing.has(catalog.photo)));
         find("#device").disabled = !neural.has(method()) || busy;
         find("#strength").disabled = !intensity.has(method()) || busy;
@@ -184,11 +187,12 @@ export async function mount(root, signal) {
                 (neural.has(method()) && !nativeAvailable);
         });
         for (const node of root.querySelectorAll('[data-action="save-project"],[data-action="save-as"]')) {
-            node.disabled = busy || (!catalog.catalog && !loaded);
+            node.disabled = busy || processing.size > 0 || (!catalog.catalog && !loaded);
         }
         for (const node of root.querySelectorAll('[data-action="close-project"],[data-action="save-preset"]')) {
             node.disabled = busy || !catalog.catalog;
         }
+        find('[data-action="install-models"]').disabled = busy || processing.size > 0;
         find("#cancel-photo").hidden = !processing.has(catalog.photo);
         const project = catalog.catalog;
         find("#project-status").textContent = project ?
@@ -260,12 +264,13 @@ export async function mount(root, signal) {
     async function present(value) {
         if (typeof value.native_available === "boolean") {
             nativeAvailable = value.native_available;
-            find("#model-state").textContent = nativeAvailable ? "Modelos disponíveis" : "Recursos de realce cromático ausentes.";
+            find("#model-state").textContent = nativeAvailable ? "Modelos disponíveis" : "Instale os modelos Kokentau para usar os realces cromáticos.";
+            find("#model-install").hidden = nativeAvailable;
         }
         if ("catalog" in value) {
-            catalog.apply(value.catalog);
+            catalog.apply(value.catalog, Boolean(value.clear));
             const presets = Object.keys(value.catalog?.presets ?? {});
-            find("#presets").replaceChildren(new Option("Escolher preset", ""), ...presets.map((name) => new Option(name, name)));
+            find("#presets").replaceChildren(new Option("Escolher configuração salva", ""), ...presets.map((name) => new Option(name, name)));
             find("#batch-preset").replaceChildren(new Option("Configuração manual", ""), ...presets.map((name) => new Option(name, name)));
         }
         if (value.queue) batch.render(value.queue);
@@ -287,6 +292,7 @@ export async function mount(root, signal) {
         documentState = doc;
         loaded = true;
         catalog.activate(doc.photo ?? null);
+        if (doc.original) void api.ocre_tabs(catalog.tabs).catch((error) => report(error.message));
         if (catalog.catalog && typeof doc.dirty === "boolean") catalog.catalog.dirty = doc.dirty;
         find("#placeholder").hidden = true;
         find("#comparison-bar").hidden = false;
@@ -309,6 +315,8 @@ export async function mount(root, signal) {
         }
         const results = doc.results ?? [];
         find("#maps").replaceChildren(...doc.maps.map((name) => {
+            const index = doc.checkpoints?.findIndex((item) => item.id === name) ?? -1;
+            if (index >= 0) return new Option(`Etapa ${index + 1} · ${techniqueName(doc.checkpoints[index].technique)}`, name);
             const entry = results.find((item) => item.id === name);
             return new Option(entry?.name || techniqueName(entry?.technique ?? name), name);
         }));
@@ -378,6 +386,10 @@ export async function mount(root, signal) {
             }
         }
         catalog.renderTabs();
+        void api.ocre_tabs(catalog.tabs).then(() => {
+            if (catalog.catalog) catalog.catalog.dirty = true;
+            controls();
+        }).catch((error) => report(error.message));
         controls();
     }
 
@@ -414,8 +426,8 @@ export async function mount(root, signal) {
     }
 
     async function preset(remove) {
-        if (!catalog.catalog) throw new Error("Abra um projeto para guardar presets.");
-        const name = remove ? find("#presets").value : window.prompt("Nome do preset");
+        if (!catalog.catalog) throw new Error("Abra um projeto para guardar configurações reutilizáveis.");
+        const name = remove ? find("#presets").value : window.prompt("Nome da configuração");
         if (!name || (remove && !window.confirm(`Remover o preset ${name}?`))) return false;
         const summary = await api.ocre_preset(name, remove ? null : {
             technique: method(), strength: strength(), region: find("#region").value,
@@ -469,6 +481,7 @@ export async function mount(root, signal) {
         redo: () => edit("redo", 0),
         reset: () => edit("reset", 0),
         export: () => sync(() => api.ocre_export()),
+        "install-models": () => sync(() => api.ocre_install_models()),
         "open-project": () => { if (canLeave()) sync(() => api.ocre_project("open")); },
         "save-project": () => sync(async () => { await saveView(); await api.ocre_tabs(catalog.tabs); return api.ocre_project("save"); }),
         "save-as": () => sync(async () => { await saveView(); await api.ocre_tabs(catalog.tabs); return api.ocre_project("save-as"); }),
@@ -478,7 +491,11 @@ export async function mount(root, signal) {
         "copy-adjustments": () => { clipboard = documentState?.history ?? []; report("Ajustes copiados."); },
         "paste-adjustments": () => { if (clipboard.length) edit("paste", clipboard); },
         "close-tab": () => closeTab(catalog.photo),
-        "close-others": () => { catalog.tabs = catalog.photo ? [catalog.photo] : []; catalog.renderTabs(); },
+        "close-others": () => {
+            for (const key of [...catalog.tabs]) {
+                if (key !== catalog.photo) closeTab(key);
+            }
+        },
         "save-preset": () => sync(() => preset(false)),
         "remove-preset": () => sync(() => preset(true)),
         "import-preset": () => sync(() => api.ocre_preset_file("import")),
@@ -486,6 +503,7 @@ export async function mount(root, signal) {
         "paste-preset": () => {
             const values = catalog.catalog?.presets[find("#presets").value]?.adjustments;
             if (values?.length) edit("paste", values);
+            else report("Esta configuração não tem ajustes globais para aplicar.");
         },
         "batch-export": exportBatch,
         "context-open": () => openPhoto(catalog.context),
@@ -608,9 +626,10 @@ export async function mount(root, signal) {
     find("#maps").addEventListener("change", (event) => edit("map", event.target.value), { signal });
 
     window.addEventListener("keydown", (event) => {
-        if (event.target.closest?.("input, textarea, select, dialog, [contenteditable]")) return;
         const key = event.key.toLowerCase();
         const modifier = event.ctrlKey || event.metaKey;
+        if (event.target.closest?.("dialog")) return;
+        if (!(modifier && key === "s") && event.target.closest?.("input, textarea, select, [contenteditable]")) return;
         const shortcuts = {
             n: "new", o: event.shiftKey ? "folder" : "open",
             s: event.shiftKey ? "save-as" : "save-project",
@@ -640,8 +659,15 @@ export async function mount(root, signal) {
             catalog.update();
             controls();
             if (catalog.photo === payload.photo) {
-                if (payload.id && !busy) sync(() => api.ocre_result(payload.id, "open"));
-                else report(payload.message ?? (payload.id ? "Resultado disponível." : "Processamento cancelado."));
+                try {
+                    if (payload.document) await present({ document: payload.document });
+                    report(payload.message ?? (payload.state === "done" ?
+                        "Realce aplicado. Use Salvar imagem para guardar esta etapa." : "Processamento cancelado."));
+                } catch (error) {
+                    report(error.message);
+                } finally {
+                    controls();
+                }
             }
         }
         if (name !== "ocre:result") return;

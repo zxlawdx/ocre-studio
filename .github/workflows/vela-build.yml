@@ -47,7 +47,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! gh release download "$KOKENTAU_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern 'kokentau-*.zip' --dir "$RUNNER_TEMP/kokentau"; then
+          if ! gh release download "$KOKENTAU_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern 'kokentau-*.zip' --dir "$RUNNER_TEMP/kokentau" \
+            && ! gh release download --repo "$GITHUB_REPOSITORY" --pattern 'kokentau-*.zip' --clobber --dir "$RUNNER_TEMP/kokentau"; then
             gh release download v0.1.0-alpha --repo "$GITHUB_REPOSITORY" --pattern 'Ocre-Studio-linux-*.zip' --dir "$RUNNER_TEMP/previous"
             python -m tools.model_release "$RUNNER_TEMP/kokentau" --verify docs/manifests/kokentau-v8.2.json --recover-bundle "$RUNNER_TEMP/previous/Ocre-Studio-linux-x86_64-0.1.0-alpha.zip"
           fi
@@ -226,8 +227,24 @@ jobs:
         with:
           pattern: ocre-*
           path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-kokentau
+          path: release/kokentau
       - name: Verify release version, artifacts and checksums
         run: |
+          python - <<'PYMODEL'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          manifest = Path("docs/manifests/kokentau-v8.2.json")
+          models = Path("release/kokentau")
+          for name, digest in json.loads(manifest.read_text(encoding="utf-8"))["assets"].items():
+              if hashlib.sha256((models / name).read_bytes()).hexdigest() != digest:
+                  raise SystemExit(f"Invalid model checksum: {name}")
+          (models / "kokentau-manifest.json").write_bytes(manifest.read_bytes())
+          PYMODEL
           python -m tools.release_artifacts release/ocre-linux linux --verify
           python -m tools.release_artifacts release/ocre-windows windows --verify
           python -c 'from config.settings import APP_VERSION; import os,re; tag=os.environ["GITHUB_REF_NAME"] if os.environ["GITHUB_REF_TYPE"]=="tag" else f"v{APP_VERSION}"; assert re.fullmatch(r"v\d+\.\d+\.\d+(?:-(?:alpha|beta)(?:\.\d+)?)?",tag) and tag == f"v{APP_VERSION}"'
@@ -237,10 +254,10 @@ jobs:
         run: |
           if [[ "$GITHUB_REF_TYPE" != tag ]]; then
             tag=$(python -c 'from config.settings import APP_VERSION; print("v"+APP_VERSION)')
-            gh release upload "$tag" release/ocre-*/* --clobber
+            gh release upload "$tag" release/ocre-*/* release/kokentau/* --clobber
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
             exit 0
           fi
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-alpha* || "$GITHUB_REF_NAME" == *-beta* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" release/ocre-*/* --verify-tag --generate-notes "${flags[@]}"
+          gh release create "$GITHUB_REF_NAME" release/ocre-*/* release/kokentau/* --verify-tag --generate-notes "${flags[@]}"

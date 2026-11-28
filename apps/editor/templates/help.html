@@ -1,8 +1,8 @@
     <section class="workspace-page help-page" data-screen="help" aria-labelledby="help-title" hidden>
         <div class="guide">
             <header class="guide-intro">
-                <h1 id="help-title">Guia de fotografia arqueológica</h1>
-                <p>Do registro de campo à comparação de realces. Pratique no editor com fotografias públicas da Serra da Capivara e de uma cerâmica de Malqata.</p>
+                <h1 id="help-title">Guia do Ocre Studio</h1>
+                <p>Abra uma foto, aplique os realces em sequência e salve cada imagem que quiser guardar. Consulte Ferramentas e atalhos para encontrar o que cada controle faz.</p>
             </header>
             <div class="guide-nav" role="tablist" aria-label="Capítulos do tutorial">
                 <button type="button" role="tab" id="guide-tab-field" aria-controls="guide-field" aria-selected="true">Registro</button>
@@ -56,7 +56,7 @@
                     <ol class="guide-steps">
                         <li>Abra a foto e escolha <b>Contraste local (CLAHE)</b> com <b>Imagem inteira</b>. Confira como o ajuste também acentua a textura do material.</li>
                         <li>Desfaça a operação e experimente os <b>Canais RGB</b> um por vez, voltando à referência entre eles. Observe em qual canal as marcas se distinguem melhor.</li>
-                        <li>Em <b>Sobrepor</b>, ajuste a opacidade para localizar diferenças sem perder a referência. Use <b>Exportar</b> para salvar um derivado com nome próprio.</li>
+                        <li>Em <b>Sobrepor</b>, ajuste a opacidade para localizar diferenças sem perder a referência. Use <b>Salvar imagem</b> para guardar essa versão com nome próprio.</li>
                     </ol>
                     <p class="guide-credit">The Metropolitan Museum of Art, Rogers Fund, 1912, objeto 12.180.39. Cópia sem metadados, regravada em JPEG. A derivação aplica CLAHE. <a href="https://www.metmuseum.org/art/collection/search/551210" target="_blank" rel="noopener noreferrer">Ficha do acervo</a> · <a href="https://www.metmuseum.org/hubs/open-access" target="_blank" rel="noopener noreferrer">Open Access CC0</a>.</p>
                 </section>
@@ -76,14 +76,81 @@
 
             <article id="guide-tools" class="guide-section" role="tabpanel" aria-labelledby="guide-tab-tools" tabindex="0" hidden>
                 <h2>Ferramentas e atalhos</h2>
-                <details class="guide-methods">
-                    <summary>Como escolher um filtro</summary>
+                <section>
+                    <h3>Combine realces e guarde cada etapa</h3>
+                    <ol class="guide-steps">
+                        <li>Abra uma foto no <b>Editor</b>. Em <b>Aplicar em</b>, escolha <b>Imagem inteira</b> ou desenhe a área que quer tratar.</li>
+                        <li>Escolha <b>Realce combinado</b> e clique em <b>Aplicar realce</b>. Clique em <b>Salvar imagem</b> e escolha o nome, a pasta e o formato, como PNG, JPEG ou TIFF.</li>
+                        <li>Com esse resultado ativo, selecione <b>Realce de estruturas</b> e clique em <b>Aplicar realce</b> novamente. O realce estrutural ajusta a luminosidade da etapa anterior, mantendo suas cores onde possível. Salve a combinação com outro nome.</li>
+                        <li>Em <b>Resultados</b>, selecione uma etapa anterior ou <b>Original</b> para voltar a ela. O botão <b>Original</b> na barra de visualização apenas mostra a foto para comparação. <b>Restaurar original</b> volta a editar a partir da foto original.</li>
+                        <li>Use <b>Salvar projeto</b> ou <kbd>Ctrl</kbd> + <kbd>S</kbd> para retomar o trabalho depois. Se o projeto tiver realces, mantenha a pasta oculta <code>.nome.ocre.dados</code> junto ao arquivo <code>.ocre</code>. O projeto também precisa das fotografias originais nos caminhos registrados.</li>
+                    </ol>
+                </section>
+                <details class="guide-methods" open>
+                    <summary>Configurações salvas (presets)</summary>
+                    <p>Um preset é uma configuração com nome que você reaproveita em outras fotografias. Ele guarda a técnica selecionada, a intensidade, o modo de área e os ajustes globais ativos. As coordenadas das regiões desenhadas pertencem a cada fotografia.</p>
                     <dl>
-                        <dt>Equalizar histograma</dt><dd>Redistribui intensidades. Compare a foto inteira para reconhecer áreas que ganharam contraste e ruído.</dd>
-                        <dt>Contraste local (CLAHE)</dt><dd>Realça diferenças em vizinhanças menores. Use para examinar detalhes quando a luz varia sobre a superfície.</dd>
-                        <dt>Canais RGB, HSV e Lab</dt><dd>Isolam componentes de cor ou luminosidade. Compare os canais voltando à referência entre operações.</dd>
-                        <dt>Separar cores e PCA</dt><dd>Separam variações cromáticas correlacionadas. As cores ou intensidades do resultado são representações calculadas.</dd>
-                        <dt>Realce e análise de estruturas</dt><dd>Geram resultados cromáticos, estruturais e mapas. Algumas opções precisam dos modelos locais. Em Detalhes técnicos você pode conferir o dispositivo.</dd>
+                        <dt>Guardar configuração</dt><dd>Abre um campo para dar nome às opções atuais. Use Salvar projeto para manter o preset ao fechar.</dd>
+                        <dt>Configuração</dt><dd>Escolha um preset para preencher técnica, intensidade e modo de área. Clique em Aplicar realce para executar a técnica.</dd>
+                        <dt>Aplicar ajustes salvos</dt><dd>Executa os ajustes globais do preset, como brilho ou filtros aplicados à imagem inteira, sobre a etapa ativa.</dd>
+                        <dt>Remover</dt><dd>Exclui a configuração selecionada do projeto após confirmação.</dd>
+                        <dt>Importar configuração · Exportar configuração</dt><dd>Carregam ou gravam um preset em JSON. Use esses arquivos para levar as opções a outro projeto.</dd>
+                        <dt>Preset do projeto no lote</dt><dd>Seleciona a técnica e a intensidade e inclui os ajustes globais. Confira a opção Área do lote de acordo com as fotos selecionadas.</dd>
+                    </dl>
+                </details>
+                <details class="guide-methods">
+                    <summary>Arquivo, projetos e explorador</summary>
+                    <dl>
+                        <dt>Ocre Studio · Início · Projetos recentes · Sobre · Voltar ao editor</dt><dd>Abrem a tela inicial, a lista de projetos salvos ou os créditos do app. Voltar ao editor retorna à área de edição. Em Recentes, clique em um projeto para reabri-lo. Remover retira o atalho da lista.</dd>
+                        <dt>Projetos · Editor · Processamento em lote · Ajuda</dt><dd>Alternam entre a organização do acervo, a edição de uma foto, a fila de tarefas e este guia.</dd>
+                        <dt>Novo projeto · Escolher pasta e criar · Cancelar</dt><dd>Dê um nome, mantenha Incluir subpastas marcado para listar toda a árvore e, se quiser, preencha Dados da pesquisa. Escolher pasta e criar usa a pasta indicada. Cancelar volta ao editor.</dd>
+                        <dt>Abrir pasta como projeto · ícone de pasta com +</dt><dd>Abrem uma pasta existente com suas subpastas de fotos. Expanda as setas para navegar e clique numa imagem para abri-la em aba.</dd>
+                        <dt>Abrir projeto · Abrir projeto salvo · Abrir projeto…</dt><dd>Abrem o arquivo de trabalho <code>.ocre</code> e recuperam as configurações, abas e edições salvas.</dd>
+                        <dt>Importar fotografia</dt><dd>Abre uma imagem individual. Também aparece no espaço vazio do editor.</dd>
+                        <dt>Salvar projeto · Salvar como · Fechar projeto</dt><dd>Salvar atualiza o arquivo atual e pede um destino na primeira vez. Salvar como grava uma cópia em outro local e passa a salvá-la nos próximos usos de Ctrl+S. Fechar encerra o projeto aberto.</dd>
+                        <dt>Atualizar pasta · Escolher pasta de resultados · Ver projetos recentes</dt><dd>Atualizam a lista de fotos, configuram onde o lote guarda suas versões de trabalho ou abrem os projetos recentes.</dd>
+                        <dt>Pesquisar fotografias · Mostrar mais fotografias · Mais fotografias</dt><dd>A busca aceita parte do nome ou do caminho. Os dois botões carregam mais itens da pasta no explorador ou da galeria.</dd>
+                        <dt>Fotografia · Aba · × · Fechar aba · Fechar outras abas</dt><dd>Clique na foto ou aba para ativá-la. Use × ou Fechar aba para encerrar aquela aba. Fechar outras abas mantém a ativa. Ctrl ou Cmd + clique alterna a seleção de fotos. Shift + clique seleciona um intervalo e Ctrl ou Cmd + A seleciona as fotos encontradas pela busca.</dd>
+                        <dt>Abrir em aba · Processar seleção · Mostrar resultados</dt><dd>No menu de contexto da foto, abrem a imagem, levam a seleção ao lote ou mostram a imagem com seu painel de resultados. O rodapé do explorador também oferece Processar seleção.</dd>
+                        <dt>Recolher ou mostrar explorador, ferramentas e galeria · divisores</dt><dd>Mostram ou escondem os painéis. Arraste os divisores ou use as setas do teclado com o divisor em foco para ajustar a largura.</dd>
+                    </dl>
+                </details>
+                <details class="guide-methods">
+                    <summary>Visualização, regiões e versões</summary>
+                    <dl>
+                        <dt>Mover imagem · Diminuir zoom · Aumentar zoom · Ajustar à tela · Zoom 100%</dt><dd>Arraste para deslocar a foto. Os botões de zoom afastam, aproximam, enquadram a imagem inteira ou exibem a escala de tamanho real.</dd>
+                        <dt>Selecionar região · Nova região · Região ativa · Remover região ativa</dt><dd>Arraste na foto para desenhar, mover ou redimensionar uma região. Nova região e Shift + arrastar acrescentam uma área. Região ativa escolhe qual delas editar. Remover região ativa exclui a área selecionada.</dd>
+                        <dt>Aplicar em</dt><dd>Região ativa, se houver usa a área atual. Todas as regiões usa as áreas desenhadas. Imagem inteira cobre toda a foto. Automática tenta encontrar uma região e Referência procura uma região histórica da foto. As duas últimas opções são para realces. Sem regiões desenhadas, as duas primeiras opções usam a imagem inteira.</dd>
+                        <dt>Original · Comparar · Resultado · Lado a lado · Sobrepor</dt><dd>Mostram a foto de referência, dividem antes e depois, mostram só o resultado, colocam as imagens lado a lado ou misturam as duas. A barra inferior move o divisor em Comparar e controla a opacidade em Sobrepor.</dd>
+                        <dt>Histograma RGB · Vermelho · Verde · Azul</dt><dd>Exibem a distribuição dos pixels da etapa ativa. Marque os canais que quer enxergar no gráfico.</dd>
+                        <dt>Histórico da fotografia · Desfazer · Refazer</dt><dd>O histórico mostra a ordem das operações. Clique em um ajuste disponível para retornar a ele. Desfazer e Refazer percorrem os ajustes da etapa atual. Use Resultados para alternar entre etapas de realce.</dd>
+                        <dt>Copiar ajustes · Colar ajustes · Restaurar original</dt><dd>Copie os ajustes ativos e cole na foto de destino, respeitando as dimensões exigidas pelas regiões copiadas. Restaurar original volta à foto de entrada. As etapas de realce continuam disponíveis em Resultados.</dd>
+                        <dt>Resultados · nome da versão · estrela · Comparar · Renomear</dt><dd>O seletor troca a etapa ativa. Na lista de versões do lote, clique no nome para abrir, na estrela para marcar favorita, em Comparar para usar outra versão como referência ou em Renomear para alterar o título.</dd>
+                        <dt>Salvar imagem</dt><dd>Grava os pixels da etapa ativa no arquivo escolhido. Dê um nome diferente para cada versão que quiser guardar.</dd>
+                    </dl>
+                </details>
+                <details class="guide-methods">
+                    <summary>Técnicas, filtros e modelos</summary>
+                    <dl>
+                        <dt>Realce · Filtros clássicos</dt><dd>Escolhem o grupo de ferramentas. No realce, selecione a técnica e clique em Aplicar realce. Cada filtro clássico é aplicado assim que você clica.</dd>
+                        <dt>Realce cromático · Realce adaptativo · Realce combinado</dt><dd>Destacam diferenças de cor, adaptam a transformação cromática à foto ou combinam cor e estrutura. As três técnicas usam Kokentau.</dd>
+                        <dt>Realce de estruturas · Intensidade · Aplicar realce · Cancelar após o cálculo atual</dt><dd>O realce estrutural destaca textura e contraste local. Intensidade controla o efeito cromático e combinado. Aplicar realce processa a etapa ativa. O botão de cancelamento descarta o resultado de um realce de projeto que ainda está em andamento.</dd>
+                        <dt>Análise de estruturas</dt><dd>Estruturas escuras e Estruturas claras destacam regiões mais escuras ou claras que o entorno. Realce de linhas escuras e Realce de linhas claras procuram traços lineares. Texturas direcionais evidencia padrões orientados. Mapa de estruturas mostra a resposta conjunta. Área de análise mostra a máscara usada.</dd>
+                        <dt>Ajustes de imagem</dt><dd>Brilho altera a luminosidade geral. Contraste aumenta ou diminui diferenças de intensidade. Saturação altera a força das cores. Nitidez destaca bordas. Gama ajusta os tons intermediários. As barras e os campos numéricos ajustam os mesmos parâmetros.</dd>
+                        <dt>Equalizar histograma · Contraste local (CLAHE) · Separar cores</dt><dd>Redistribuem intensidades na área, realçam contraste em pequenas vizinhanças ou ampliam diferenças entre cores correlacionadas.</dd>
+                        <dt>Canais RGB · Componentes principais (PCA) · Canais HSV · Canais Lab</dt><dd>RGB isola Vermelho, Verde ou Azul. Os três componentes PCA ordenam padrões de variação cromática. HSV isola Matiz, Saturação ou Valor. Lab separa Luminosidade L*, eixo verde/vermelho a* e eixo azul/amarelo b*.</dd>
+                        <dt>Detalhes técnicos · Dispositivo</dt><dd>Mostram técnica, região, duração e disponibilidade dos modelos. Automático escolhe o dispositivo. CPU usa o processador. CUDA usa uma GPU compatível quando disponível.</dd>
+                        <dt>Baixar os dois arquivos Kokentau · Instalar modelos…</dt><dd>Abra a página de releases do GitHub, baixe os ZIPs de checkpoints e de metadados e selecione ambos, nessa ordem, para instalar os recursos locais.</dd>
+                    </dl>
+                </details>
+                <details class="guide-methods">
+                    <summary>Fila, entrega e exercícios</summary>
+                    <dl>
+                        <dt>Fotografias · Área · Realce arqueológico · Filtros clássicos</dt><dd>Definem as fotos, o recorte e as técnicas do lote. A área pode usar toda a foto, as regiões de cada imagem, uma sugestão automática ou a região da foto atual em proporções equivalentes.</dd>
+                        <dt>Formato, resolução e intensidade · Iniciar lote</dt><dd>Escolha PNG, JPEG ou TIFF, mantenha o lado máximo em zero para preservar o tamanho ou defina um limite, ajuste qualidade JPEG e intensidade. Iniciar lote coloca cada combinação de foto e técnica na fila.</dd>
+                        <dt>Pausar após tarefa atual · Retomar · Cancelar pendentes · Reprocessar falhas</dt><dd>Param após a tarefa atual, continuam a fila, retiram as tarefas que ainda não começaram ou tentam novamente as que falharam. Cancelar na linha retira só aquela tarefa. Abrir na linha mostra o resultado pronto.</dd>
+                        <dt>Exportar resultados · Escolher destino · Cancelar</dt><dd>Escolha fotos, técnica, formato, resolução e qualidade. Você pode marcar Somente favoritos e Incluir parâmetros. Escolher destino grava os resultados na pasta escolhida. Cancelar fecha a configuração. PDF comparativo inclui original e resultado. Parâmetros JSON salva o registro técnico.</dd>
+                        <dt>Registro · Exercícios · Lote e exportação · Ferramentas e atalhos</dt><dd>Alternam os capítulos deste guia. Abrir foto no editor carrega a fotografia pública do exercício. Criar projeto de prática copia as duas fotos e seus créditos para você praticar.</dd>
                     </dl>
                 </details>
                 <div class="guide-tool-grid">

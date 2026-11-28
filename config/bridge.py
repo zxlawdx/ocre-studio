@@ -18,9 +18,11 @@ from vela.static import StaticResolver
 from webview import FileDialog
 
 from apps.editor.service import Adjustment, ImageDocument, histogram, preview, validate_regions
+from apps.model_library.native import provision_models
 from apps.model_library.service import KokentauModel
 from apps.projects.bridge import CLASSIC_FILTERS, CatalogCommands
 from apps.projects.catalog import Catalog, Session
+from apps.projects.results import ResultStore
 from config.composition import Workspace
 
 TUTORIAL_IMAGES = ("serra-da-capivara.jpg", "jarro-de-malqata.jpg")
@@ -66,6 +68,59 @@ class EditorBridge(CatalogCommands, BaseBridge):
             raise ValueError("Abra uma fotografia.")
         return self._workspace.document
 
+    def _session(self) -> Session:
+        catalog, photo = self._workspace.catalog, self._workspace.photo
+        return (
+            catalog.sessions.setdefault(photo, Session())
+            if catalog and photo
+            else self._workspace.standalone_view
+        )
+
+    def _scratch_store(self) -> ResultStore:
+        return ResultStore(Path(self._workspace.scratch.name), flat=True)
+
+    @staticmethod
+    def _project_store(path: Path) -> ResultStore:
+        return ResultStore(path.parent / f".{path.name}.dados", flat=True)
+
+    def _checkpoint_source(self, identifier: str) -> ResultStore:
+        scratch = self._scratch_store()
+        try:
+            scratch.find(identifier)
+        except ValueError:
+            if self._workspace.project_path is not None:
+                return self._project_store(self._workspace.project_path)
+            raise
+        return scratch
+
+    def _checkpoint_entries(self, session: Session) -> list[dict]:
+        entries = []
+        for identifier in session.checkpoints:
+            try:
+                entries.append(self._checkpoint_source(identifier).find(identifier))
+            except (OSError, ValueError):
+                continue
+        return entries
+
+    @staticmethod
+    def _activate_result(document: ImageDocument, store: ResultStore, identifier: str) -> None:
+        entry = store.find(identifier)
+        if entry["source_sha256"] != document.sha256:
+            raise ValueError("O resultado pertence a outra versão do original.")
+        document.maps = {identifier: store.image(entry)}
+        document.selected_map = identifier
+        document.provenance = entry
+
+    def _persist_checkpoints(self, path: Path, sessions) -> None:
+        if self._pending:
+            raise ValueError("Aguarde os realces em andamento antes de salvar o projeto.")
+        destination = self._project_store(path)
+        for session in sessions:
+            for identifier in session.checkpoints:
+                store = self._checkpoint_source(identifier)
+                if store.directory.resolve() != destination.directory.resolve():
+                    store.copy_to(destination, identifier)
+
     def _snapshot(self, *, include_original: bool = False) -> dict:
         document = self._document()
         image = document.render()
@@ -88,6 +143,13 @@ class EditorBridge(CatalogCommands, BaseBridge):
             if catalog and photo
             else (self._workspace.standalone_view)
         )
+        checkpoints = self._checkpoint_entries(session)
+        snapshot["maps"] = list(
+            dict.fromkeys([*snapshot["maps"], *(entry["id"] for entry in checkpoints)])
+        )
+        snapshot["checkpoints"] = [
+            {key: entry[key] for key in ("id", "technique", "created")} for entry in checkpoints
+        ]
         snapshot.update(
             roi=session.roi,
             regions=session.regions or ([session.roi] if session.roi else []),
@@ -185,10 +247,12 @@ class EditorBridge(CatalogCommands, BaseBridge):
             if key not in catalog.photos:
                 catalog.photos = sorted([*catalog.photos, key], key=str.casefold)
                 catalog.dirty = True
-            self._workspace.photo = key
+            return self._load_catalog_photo(key, document)
         else:
             self._workspace.photo = None
             self._workspace.standalone_view = Session()
+            if catalog is None:
+                self._workspace.project_path = None
         self._workspace.document = document
         return {"document": self._snapshot(include_original=True)}
 
@@ -230,6 +294,26 @@ class EditorBridge(CatalogCommands, BaseBridge):
                     raise
 
             return self._run(create)
+
+    def ocre_install_models(self) -> bool:
+        """Choose the two released archives and provision the runtime model directory."""
+        with self._state_lock:
+            weights = self._file("Checkpoints Kokentau (*.zip)")
+            metadata = self._file("Metadados Kokentau (*.zip)") if weights else None
+            if metadata is None:
+                return False
+
+            def install() -> dict:
+                registry = self._workspace.native_models
+                with self._workspace.inference_lock:
+                    provision_models(weights, metadata, registry.directory)
+                    registry.clear()
+                return {
+                    "native_available": registry.available(),
+                    "message": "Modelos Kokentau instalados.",
+                }
+
+            return self._run(install)
 
     def ocre_load_model(self, device: str) -> bool:
         """Load a local V7 checkpoint pair and V8 metadata archive."""
@@ -316,12 +400,13 @@ class EditorBridge(CatalogCommands, BaseBridge):
         region: list | str | None,
         device: str,
         announce: bool = True,
+        input_image: Image.Image | None = None,
     ) -> None:
         from apps.model_library.kokentau.kokentau_v8 import enhance
 
         if preset not in self._techniques or not 0 <= strength <= 1:
             raise ValueError("Técnica ou intensidade inválida.")
-        pixels = np.asarray(document.original)
+        pixels = np.asarray(document.original if input_image is None else input_image)
         mask = self._region_mask(document, region)
 
         start = perf_counter()
@@ -375,6 +460,62 @@ class EditorBridge(CatalogCommands, BaseBridge):
             "seconds": perf_counter() - start,
         }
 
+    def _enhance_checkpoint(
+        self,
+        document: ImageDocument,
+        preset: str,
+        strength: float,
+        region,
+        device: str,
+        *,
+        announce: bool,
+    ) -> dict:
+        source = document.render()
+        if source.size != document.original.size:
+            raise ValueError(
+                "Selecione uma etapa na resolução original antes de aplicar outro realce."
+            )
+        working = ImageDocument(document.source, document.sha256, document.original)
+        previous = document.provenance if document.selected_map != "original" else {}
+        pipeline = list(previous.get("pipeline", []))
+        if previous and not pipeline:
+            pipeline.append({key: value for key, value in previous.items() if key != "pipeline"})
+        if document.cursor:
+            pipeline.append(
+                {"adjustments": [asdict(step) for step in document.history[: document.cursor]]}
+            )
+        if sum("preset" in step for step in pipeline) >= 64:
+            raise ValueError("A sequência atingiu o limite de 64 realces.")
+        with self._workspace.inference_lock:
+            self._infer(
+                working, preset, strength, region, device, announce=announce, input_image=source
+            )
+        if preset == "estrutural" and (previous or document.cursor):
+            import cv2
+
+            pixels = np.asarray(source)
+            luminance = cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY)
+            enhanced = np.asarray(working.maps[preset])[..., 0].astype(np.int16)
+            delta = enhanced - luminance
+            mask = self._region_mask(document, region)
+            if mask is not None:
+                delta[~mask] = 0
+            working.maps[preset] = Image.fromarray(
+                np.clip(pixels.astype(np.int16) + delta[..., None], 0, 255).astype(np.uint8)
+            )
+            working.provenance["composition"] = "structural_luminance_delta"
+        working.provenance["pipeline"] = [*pipeline, dict(working.provenance)]
+        return self._scratch_store().save(working, base_only=True)
+
+    def _select_checkpoint(self, document: ImageDocument, session: Session, entry: dict) -> None:
+        identifier = entry["id"]
+        self._activate_result(document, self._checkpoint_source(identifier), identifier)
+        document.history = []
+        document.cursor = 0
+        if identifier not in session.checkpoints:
+            session.checkpoints.append(identifier)
+        session.update(document)
+
     def _schedule_inference(
         self,
         document: ImageDocument,
@@ -388,23 +529,26 @@ class EditorBridge(CatalogCommands, BaseBridge):
             raise ValueError("Esta fotografia já está sendo processada.")
         stop = Event()
         self._pending[photo] = stop
-        working = ImageDocument(document.source, document.sha256, document.original)
+        captured = ImageDocument(
+            document.source,
+            document.sha256,
+            document.original,
+            document.maps.copy(),
+            document.provenance.copy(),
+            document.history.copy(),
+            document.selected_map,
+            document.cursor,
+        )
 
         def process() -> dict:
-            with self._workspace.inference_lock:
-                if stop.is_set():
-                    return {}
-                self._infer(working, preset, strength, region, device, announce=False)
             if stop.is_set():
                 return {}
-            from apps.projects.results import ResultStore
-
-            return ResultStore(catalog.derivative_dir(photo)).save(working, base_only=True)
+            entry = self._enhance_checkpoint(
+                captured, preset, strength, region, device, announce=False
+            )
+            return {} if stop.is_set() else entry
 
         def completed(future: Future) -> None:
-            with self._state_lock:
-                self._pending.pop(photo, None)
-                current = self._workspace.catalog is catalog
             payload = {"photo": photo, "state": "failed", "catalog": str(catalog.root)}
             try:
                 entry = future.result()
@@ -416,14 +560,27 @@ class EditorBridge(CatalogCommands, BaseBridge):
             else:
                 payload["state"] = "done" if entry else "cancelled"
                 if entry:
-                    payload["id"] = entry["id"]
                     with self._state_lock:
                         session = catalog.sessions.setdefault(photo, Session())
-                        session.result = entry["id"]
+                        identifier = entry["id"]
+                        session.checkpoints.append(identifier)
+                        session.result = identifier
+                        session.history = []
+                        session.cursor = 0
                         session.sha256 = document.sha256
                         catalog.dirty = True
-            if current:
-                self.emit("ocre:photo-processing", payload)
+                        if self._workspace.photo == photo and self._workspace.document is not None:
+                            try:
+                                self._select_checkpoint(self._workspace.document, session, entry)
+                                payload["document"] = self._snapshot()
+                            except (OSError, ValueError):
+                                payload["message"] = (
+                                    "Reabra a fotografia para exibir o realce concluído."
+                                )
+            finally:
+                with self._state_lock:
+                    self._pending.pop(photo, None)
+            self.emit("ocre:photo-processing", payload)
 
         try:
             self._workspace.inference_jobs.submit(process, on_done=completed)
@@ -443,16 +600,21 @@ class EditorBridge(CatalogCommands, BaseBridge):
     def ocre_infer(
         self, preset: str, strength: float, region: list | str | None, device: str
     ) -> bool:
-        """Run the selected native preset against the original image."""
+        """Apply a realce on top of the result currently displayed."""
         with self._state_lock:
             document = self._document()
             if self._workspace.catalog and self._workspace.photo:
                 return self._schedule_inference(document, preset, strength, region, device)
 
             def process() -> dict:
-                with self._workspace.inference_lock:
-                    self._infer(document, preset, strength, region, device)
-                return {"document": self._snapshot()}
+                entry = self._enhance_checkpoint(
+                    document, preset, strength, region, device, announce=True
+                )
+                self._select_checkpoint(document, self._session(), entry)
+                return {
+                    "document": self._snapshot(),
+                    "message": "Realce aplicado. Use Salvar imagem para guardar esta etapa.",
+                }
 
             return self._run(process)
 
@@ -460,16 +622,24 @@ class EditorBridge(CatalogCommands, BaseBridge):
         """Adjust rendering, select a map, or move through adjustment history."""
         with self._state_lock:
             document = self._document()
+            if self._workspace.photo in self._pending:
+                raise ValueError("Aguarde o realce em andamento antes de editar esta foto.")
 
             def edit() -> dict:
                 if operation == "map":
-                    if value != "original" and value not in document.maps:
-                        raise ValueError("Mapa indisponível.")
-                    document.selected_map = value
-                    if self._workspace.photo and value in self._techniques:
-                        entry = self._store(self._workspace.photo).save(document, base_only=True)
-                        document.maps[entry["id"]] = document.maps[value]
-                        document.selected_map = entry["id"]
+                    session = self._session()
+                    if value in session.checkpoints:
+                        self._select_checkpoint(
+                            document, session, self._checkpoint_source(value).find(value)
+                        )
+                    elif value == "original" or value in document.maps:
+                        document.selected_map = value
+                        document.history = []
+                        document.cursor = 0
+                        if value == "original":
+                            document.provenance = {}
+                    else:
+                        raise ValueError("Etapa indisponível.")
                 elif operation.startswith("set:"):
                     document.add(Adjustment(operation[4:], float(value), replace=True))
                 elif operation == "paste":
@@ -488,8 +658,10 @@ class EditorBridge(CatalogCommands, BaseBridge):
                 elif operation == "redo":
                     document.cursor = min(len(document.history), document.cursor + 1)
                 elif operation == "reset":
+                    document.history = []
                     document.cursor = 0
                     document.selected_map = "original"
+                    document.provenance = {}
                 else:
                     document.add(Adjustment(operation, float(value), regions=regions))
                 self._record(document)
@@ -506,8 +678,8 @@ class EditorBridge(CatalogCommands, BaseBridge):
                 if catalog is None and document is None:
                     raise ValueError("Abra um projeto ou uma fotografia.")
                 path = (
-                    catalog.path
-                    if catalog and catalog.path and action == "save"
+                    self._workspace.project_path
+                    if self._workspace.project_path and action == "save"
                     else self._file("Projeto Ocre (*.ocre)", save_as="projeto.ocre")
                 )
                 if path is None:
@@ -517,8 +689,10 @@ class EditorBridge(CatalogCommands, BaseBridge):
                     if path.suffix.lower() != ".ocre":
                         raise ValueError("Use a extensão .ocre no nome do projeto.")
                     if catalog is not None:
+                        self._persist_checkpoints(path, catalog.sessions.values())
                         catalog.queue = self._workspace.batch.snapshot()["tasks"]
                         catalog.save(path)
+                        self._workspace.project_path = path
                         return {
                             "catalog": catalog.summary(),
                             "message": "Projeto salvo.",
@@ -527,6 +701,7 @@ class EditorBridge(CatalogCommands, BaseBridge):
                     if path.resolve() == document.source.resolve():
                         raise ValueError("O projeto não pode sobrescrever a fotografia.")
                     session = self._workspace.standalone_view
+                    self._persist_checkpoints(path, [session])
                     self._workspace.projects.save(
                         path,
                         document,
@@ -534,8 +709,10 @@ class EditorBridge(CatalogCommands, BaseBridge):
                             "regions": session.regions,
                             "active": session.active_region,
                             "view": session.view,
+                            "checkpoints": session.checkpoints,
                         },
                     )
+                    self._workspace.project_path = path
                     return {
                         "message": "Projeto salvo.",
                         "recent": self._remember_single(path, document),
@@ -564,9 +741,23 @@ class EditorBridge(CatalogCommands, BaseBridge):
         if data.get("version") == 2:
             catalog = Catalog.open(path, data)
             result = self._switch_catalog(catalog)
+            if catalog.active_photo:
+                try:
+                    result.update(self._load_catalog_photo(catalog.active_photo), screen="editor")
+                except (OSError, ValueError) as error:
+                    result.update(
+                        screen="projects",
+                        message=f"Projeto aberto. Fotografia ativa indisponível: {error}",
+                    )
             return {**result, "recent": self._remember(catalog)}
         document, provenance, selected = self._workspace.projects.open(path)
-        if provenance:
+        selection = data.get("selection", {})
+        if not isinstance(selection, dict):
+            raise ValueError("Seleção do projeto inválida.")
+        checkpoints = selection.get("checkpoints", [])
+        if selected in checkpoints:
+            self._activate_result(document, self._project_store(path), selected)
+        elif provenance and selected != "original":
             hashes = ("grade_sha256", "adaptive_sha256")
             if any(key in provenance for key in hashes):
                 model = self._workspace.native_models.model("auto")
@@ -583,9 +774,6 @@ class EditorBridge(CatalogCommands, BaseBridge):
         if selected != "original" and selected not in document.maps:
             raise ValueError("O projeto referencia um mapa indisponível.")
         document.selected_map = selected
-        selection = data.get("selection", {})
-        if not isinstance(selection, dict):
-            raise ValueError("Seleção do projeto inválida.")
         regions = validate_regions(selection.get("regions", []), document.original.size)
         active = selection.get("active", 0)
         view = selection.get("view", {})
@@ -597,7 +785,9 @@ class EditorBridge(CatalogCommands, BaseBridge):
             raise ValueError("Seleção do projeto inválida.")
         state = self._switch_catalog(None)
         self._workspace.document = document
+        self._workspace.project_path = path
         self._workspace.standalone_view = Session(
+            checkpoints=checkpoints,
             roi=regions[active] if regions else None,
             regions=regions,
             active_region=active,
@@ -614,7 +804,16 @@ class EditorBridge(CatalogCommands, BaseBridge):
         """Export the displayed result without overwriting an existing file."""
         with self._state_lock:
             document = self._document()
-            path = self._file("Imagem processada (*.png;*.jpg;*.tif)", save_as="realce.png")
+            if self._workspace.photo in self._pending:
+                raise ValueError("Aguarde o realce em andamento antes de salvar a imagem.")
+            technique = (
+                document.provenance.get("preset", "editada")
+                if document.selected_map != "original" or document.cursor
+                else "original"
+            )
+            path = self._file(
+                "Imagem (*.png;*.jpg;*.tif)", save_as=f"{document.source.stem}-{technique}.png"
+            )
             if path is None:
                 return False
 
@@ -623,6 +822,8 @@ class EditorBridge(CatalogCommands, BaseBridge):
                     document.export(path if path.suffix else path.with_suffix(".png"))
                 except FileExistsError as exc:
                     raise ValueError("Já existe um arquivo com esse nome.") from exc
-                return {"message": "Imagem exportada."}
+                return {
+                    "message": f"Imagem salva em {path if path.suffix else path.with_suffix('.png')}."
+                }
 
             return self._run(export)

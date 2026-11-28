@@ -7,10 +7,12 @@ import json
 import os
 import sys
 from pathlib import Path
+from shutil import move
+from tempfile import TemporaryDirectory
 
 from vela.database import app_data_dir
 
-from apps.model_library.service import MAX_ENTRY, V7_FILES, V8_FILES, KokentauModel
+from apps.model_library.service import MAX_ENTRY, V7_FILES, V8_FILES, KokentauModel, _read_entries
 
 V7_PAYLOAD = {
     "grade.pt": "7128b4b9e0a8f1ef4ac1c780b43d8f3f03654b3f1d90e38b4e86abd968f8281e",
@@ -90,3 +92,27 @@ class NativeModelRegistry:
         """Release the resident native models."""
         self._model = None
         self._requested = None
+
+
+def provision_models(weights: Path, metadata: Path, target: Path) -> None:
+    """Verify both original ZIPs and install the selected entries atomically."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent, prefix=".kokentau-") as directory:
+        stage = Path(directory) / "kokentau"
+        for version, archive, files in (("v7", weights, V7_FILES), ("v8", metadata, V8_FILES)):
+            subdir = stage / version
+            subdir.mkdir(parents=True)
+            for name, contents in _read_entries(archive, files).items():
+                (subdir / name).write_bytes(contents)
+        registry = NativeModelRegistry(stage)
+        model = registry.model("cpu")
+        if target.exists():
+            if NativeModelRegistry(target).model("cpu").manifest != model.manifest or any(
+                not (target / item.relative_to(stage)).is_file()
+                or (target / item.relative_to(stage)).read_bytes() != item.read_bytes()
+                for item in stage.rglob("*")
+                if item.is_file()
+            ):
+                raise FileExistsError("O destino já contém recursos diferentes.")
+        else:
+            move(stage, target)

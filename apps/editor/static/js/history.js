@@ -30,6 +30,12 @@ export function renderHistory(container, doc) {
     const current = doc.history.length;
     const baked = base?.adjustments ?? [];
     const rows = [row("Fotografia original", doc.name, base ? null : 0, current === 0 && !base)];
+    for (const stage of base?.pipeline?.slice(0, -1) ?? []) {
+        if (stage.preset) rows.push(row(techniqueName(stage.preset), describeArea(stage.roi), null, false));
+        for (const step of stage.adjustments ?? []) {
+            rows.push(row(filterName(step.name, step.value), describeArea(step.regions), null, false));
+        }
+    }
     if (base?.preset) {
         const previous = base.input?.label;
         rows.push(row(techniqueName(base.preset),

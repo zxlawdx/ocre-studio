@@ -14,7 +14,7 @@ from apps.projects.results import FORMATS, ResultStore
 
 
 def export_results(catalog: Catalog, photos: list[str], destination: Path, options: dict) -> int:
-    """Copy selected versions to a dedicated tree, preserving source structure."""
+    """Save all selected versions directly in the chosen directory."""
     mode = options.get("format", "png")
     if mode not in {*FORMATS, "json", "pdf"}:
         raise ValueError("Formato de exportação inválido.")
@@ -34,17 +34,14 @@ def export_results(catalog: Catalog, photos: list[str], destination: Path, optio
             records.append((photo, store, entry))
     if not records:
         raise ValueError("Nenhum resultado atende à seleção de exportação.")
-    target = destination / f"Ocre-exportacao-{uuid4().hex[:10]}"
+    export_id = uuid4().hex[:12]
     with TemporaryDirectory(dir=destination) as temporary:
-        staging = Path(temporary) / target.name
-        staging.mkdir()
+        staging = Path(temporary)
         for photo, store, entry in records:
-            relative = catalog.source(photo).relative_to(catalog.root)
-            subdir = staging / relative.parent / relative.name
-            subdir.mkdir(parents=True, exist_ok=True)
-            stem = f"{entry['technique']}-{entry['id'][:12]}"
+            source = catalog.source(photo)
+            stem = f"{source.stem[:72]}-{entry['technique']}-{entry['id'][:12]}-{export_id}"
             if options.get("metadata") or mode == "json":
-                (subdir / f"{stem}.json").write_text(
+                (staging / f"{stem}.json").write_text(
                     json.dumps(entry, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
                 )
             if mode == "json":
@@ -66,9 +63,19 @@ def export_results(catalog: Catalog, photos: list[str], destination: Path, optio
                 draw = ImageDraw.Draw(sheet)
                 draw.text((8, 10), "Original", fill="black")
                 draw.text((original.width + 24, 10), "Resultado", fill="black")
-                sheet.save(subdir / f"{stem}.pdf", format="PDF", resolution=150)
+                sheet.save(staging / f"{stem}.pdf", format="PDF", resolution=150)
             else:
                 codec, extension = FORMATS[mode]
-                image.save(subdir / f"{stem}{extension}", format=codec, quality=quality)
-        staging.rename(target)
+                image.save(staging / f"{stem}{extension}", format=codec, quality=quality)
+        published = []
+        try:
+            for file in staging.iterdir():
+                target = destination / file.name
+                target.touch(exist_ok=False)
+                published.append(target)
+                file.replace(target)
+        except OSError:
+            for target in published:
+                target.unlink(missing_ok=True)
+            raise
     return len(records)

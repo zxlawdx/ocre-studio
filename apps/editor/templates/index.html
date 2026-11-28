@@ -26,7 +26,7 @@
             </div></details>
             <details><summary>Imagem</summary><div class="popup">
                 <button data-action="reset" data-document>Restaurar original</button>
-                <button data-action="export" data-document>Exportar</button>
+                <button data-action="export" data-document>Salvar imagem</button>
                 <button data-action="close-tab" title="Ctrl+W">Fechar aba</button>
                 <button data-action="close-others">Fechar outras abas</button>
             </div></details>
@@ -45,7 +45,7 @@
                 <button data-action="help">Guia e atalhos</button>
             </div></details>
         </nav>
-        <button class="primary" data-action="export" data-document>Exportar</button>
+        <button class="primary" data-action="export" data-document>Salvar imagem</button>
     </header>
     <nav class="workspaces" aria-label="Área de trabalho">
         <button data-panel="projects">Projetos</button>
@@ -208,6 +208,7 @@
             <input type="range" id="strength" min="0" max="1" value="0.85" step="0.01">
             <div class="region-label" id="region-label" aria-live="polite">Área · imagem inteira</div>
             <button class="primary apply-button" data-action="infer" data-document>Aplicar realce</button>
+            <p class="muted">O realce usa a imagem exibida. Aplique outro para combinar ou escolha Original em Resultados para começar de novo.</p>
             <button id="cancel-photo" data-action="cancel-photo" hidden>Cancelar após o cálculo atual</button>
             <details><summary>Análise de estruturas</summary>
                 <div id="structural-techniques" class="techniques"></div>
@@ -216,10 +217,11 @@
                 <div id="adjustments"></div>
                 <button data-action="reset" data-document>Restaurar original</button>
             </details>
-            <details><summary>Presets</summary>
-                <label>Presets <select id="presets"></select></label>
-                <div class="commands"><button data-action="save-preset">Salvar preset</button><button data-action="remove-preset">Remover</button></div>
-                <div class="commands"><button data-action="import-preset">Importar</button><button data-action="export-preset">Exportar</button>
+            <details><summary>Configurações salvas (presets)</summary>
+                <p class="muted">Reutilize a técnica, a intensidade, o modo de área e os ajustes globais em outras fotos.</p>
+                <label>Configuração <select id="presets"></select></label>
+                <div class="commands"><button data-action="save-preset">Guardar configuração</button><button data-action="remove-preset">Remover</button></div>
+                <div class="commands"><button data-action="import-preset">Importar configuração</button><button data-action="export-preset">Exportar configuração</button>
                     <button data-action="paste-preset" data-document>Aplicar ajustes salvos</button></div>
             </details>
         </section>
@@ -257,7 +259,7 @@
         </section>
         <details open><summary>Resultados</summary>
             <label class="sr-only" for="maps">Resultado ou mapa ativo</label>
-            <select id="maps" data-document><option value="original">Original</option></select>
+            <select id="maps" title="Voltar ao original ou selecionar uma etapa de realce" data-document><option value="original">Original</option></select>
             <div id="result-list"></div>
         </details>
         <details id="technical-details"><summary>Detalhes técnicos</summary>
@@ -265,6 +267,10 @@
                 <select id="device"><option value="auto">Automático</option><option value="cpu">CPU</option><option value="cuda" disabled>CUDA indisponível</option></select>
             </label>
             <p id="model-state" class="muted"></p>
+            <div id="model-install" hidden>
+                <p><a href="https://github.com/zxlawdx/ocre-studio/releases" target="_blank" rel="noopener noreferrer">Baixar os dois arquivos Kokentau</a></p>
+                <button data-action="install-models">Instalar modelos…</button>
+            </div>
             <dl id="provenance" class="result-provenance" hidden></dl>
             <p class="muted">Realces exploratórios. Diferenças de cor e textura exigem confirmação independente.</p>
         </details>

@@ -99,7 +99,6 @@ def test_batch_continues_after_failure_and_retries_only_failed_tasks():
 def test_late_inference_persists_to_its_photo_without_replacing_active_tab(tmp_path, monkeypatch):
     from threading import Event
 
-    from apps.projects.results import ResultStore
     from config.wsgi import create_app
 
     for name in ("a.png", "b.png"):
@@ -110,11 +109,13 @@ def test_late_inference_persists_to_its_photo_without_replacing_active_tab(tmp_p
     unblock = Event()
     completion = Event()
 
-    def fake_inference(_bridge, doc, preset, _strength, _region, _device, **_options):
+    def fake_inference(_bridge, doc, preset, _strength, _region, _device, **options):
         started.set()
         assert unblock.wait(5)
-        doc.maps[preset] = Image.new("RGB", doc.original.size, "blue")
+        color = options["input_image"].getpixel((0, 0))
+        doc.maps[preset] = Image.new("RGB", doc.original.size, (color[0] + 10, *color[1:]))
         doc.selected_map = preset
+        doc.provenance = {"preset": preset}
 
     monkeypatch.setattr(type(bridge), "_infer", fake_inference)
     app.events.on("ocre:photo-processing", lambda _payload: completion.set())
@@ -125,7 +126,7 @@ def test_late_inference_persists_to_its_photo_without_replacing_active_tab(tmp_p
     try:
         bridge._workspace.document = first
         bridge._workspace.photo = "a.png"
-        bridge.ocre_infer("estrutural", 0.85, None, "cpu")
+        bridge.ocre_infer("combinado", 0.85, None, "cpu")
         assert started.wait(5)
         bridge._workspace.document = second
         bridge._workspace.photo = "b.png"
@@ -133,8 +134,30 @@ def test_late_inference_persists_to_its_photo_without_replacing_active_tab(tmp_p
         assert completion.wait(5)
         assert bridge._workspace.document is second
         assert bridge._workspace.photo == "b.png"
-        assert len(ResultStore(catalog.derivative_dir("a.png")).list()) == 1
-        assert not ResultStore(catalog.derivative_dir("b.png")).list()
+        assert len(catalog.sessions["a.png"].checkpoints) == 1
+        assert "b.png" not in catalog.sessions
+        assert not (tmp_path / "Resultados").exists()
+        bridge._load_catalog_photo("a.png")
+        completion.clear()
+        bridge.ocre_infer("cromatico", 0.85, None, "cpu")
+        assert completion.wait(5)
+        assert bridge._document().render().getpixel((0, 0)) == (40, 80, 135)
+        assert [item["preset"] for item in bridge._document().provenance["pipeline"]] == [
+            "combinado",
+            "cromatico",
+        ]
+        project = tmp_path / "estudo.ocre"
+        project_saved = Event()
+        app.events.on("ocre:result", lambda _payload: project_saved.set())
+        monkeypatch.setattr(bridge, "_file", lambda *_args, **_kwargs: project)
+        assert bridge.ocre_project("save")
+        assert project_saved.wait(5)
+        assert len(list(bridge._project_store(project).directory.glob("*.png"))) == 2
+        bridge._scratch_store().directory.joinpath(
+            catalog.sessions["a.png"].result + ".json"
+        ).unlink()
+        assert bridge._load_project(project)["document"]["photo"] == "a.png"
+        assert bridge._document().render().getpixel((0, 0)) == (40, 80, 135)
     finally:
         unblock.set()
         app.stop()
@@ -205,6 +228,6 @@ def test_export_reuses_persisted_output_and_keeps_source(tmp_path):
         )
         == 1
     )
-    assert next(exported.rglob("*.pdf")).read_bytes().startswith(b"%PDF")
-    assert next(exported.rglob("*.json")).is_file()
+    assert next(exported.glob("*.pdf")).read_bytes().startswith(b"%PDF")
+    assert next(exported.glob("*.json")).is_file()
     assert ImageDocument.open(original).sha256 == document.sha256

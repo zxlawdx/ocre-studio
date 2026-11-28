@@ -67,6 +67,7 @@ class CatalogCommands:
         self._workspace.batch.restore(catalog.queue if catalog else [])
         self._batch_process = None
         self._workspace.catalog = catalog
+        self._workspace.project_path = catalog.path if catalog else None
         self._workspace.photo = None
         self._workspace.document = None
         self._workspace.standalone_view = Session()
@@ -154,31 +155,32 @@ class CatalogCommands:
         with self._state_lock:
             return self._run(run)
 
-    def ocre_photo(self, key: str) -> bool:
+    def _load_catalog_photo(self, key: str, document: ImageDocument | None = None) -> dict:
         """Restore a single document without loading the remaining tabs at full resolution."""
         catalog = self._catalog()
         source = catalog.source(key)
-
-        def open_photo() -> dict:
-            document = ImageDocument.open(source)
+        document = document or ImageDocument.open(source)
+        with self._state_lock:
             session = catalog.sessions.setdefault(key, Session())
             session.restore(document)
             if session.result != "original":
-                store = ResultStore(catalog.derivative_dir(key))
-                try:
-                    entry = store.find(session.result)
-                    if entry["source_sha256"] == document.sha256:
-                        document.maps[session.result] = store.image(entry)
-                        document.selected_map = session.result
-                        document.provenance = entry
-                except (OSError, ValueError):
-                    session.result = "original"
+                store = (
+                    self._checkpoint_source(session.result)
+                    if session.result in session.checkpoints
+                    else self._store(key)
+                )
+                self._activate_result(document, store, session.result)
+            if catalog.active_photo != key:
+                catalog.active_photo = key
+                catalog.dirty = True
             self._workspace.photo = key
             self._workspace.document = document
             return {"document": self._snapshot(include_original=True)}
 
+    def ocre_photo(self, key: str) -> bool:
+        """Open a photograph from the current catalog."""
         with self._state_lock:
-            return self._run(open_photo)
+            return self._run(self._load_catalog_photo, key)
 
     def ocre_thumbnail(self, key: str) -> str:
         """Return one small original thumbnail on demand."""
@@ -197,15 +199,17 @@ class CatalogCommands:
                 return
             valid = list(dict.fromkeys(key for key in keys[:200] if key in catalog.photos))
             if valid != catalog.tabs:
+                if catalog.active_photo not in valid:
+                    catalog.active_photo = None
                 catalog.tabs = valid
                 catalog.dirty = True
 
-    def ocre_view(self, key: str | None, regions: list, active: int, view: dict) -> None:
+    def ocre_view(self, key: str | None, regions: list, active: int, view: dict) -> bool:
         """Store the current regions and canvas state in original image coordinates."""
         with self._state_lock:
             catalog = self._workspace.catalog
             if key != self._workspace.photo or self._workspace.document is None:
-                return
+                return False
             boxes = validate_regions(regions, self._document().original.size)
             if type(active) is not int or not 0 <= active < max(1, len(boxes)):
                 raise ValueError("Região ativa inválida.")
@@ -221,6 +225,7 @@ class CatalogCommands:
                 session.view = view
                 if catalog and key:
                     catalog.dirty = True
+            return bool(catalog and key and catalog.dirty)
 
     def _record(self, document: ImageDocument) -> None:
         catalog, photo = self._workspace.catalog, self._workspace.photo
@@ -233,6 +238,8 @@ class CatalogCommands:
         photo = self._workspace.photo
         if not photo:
             raise ValueError("Selecione uma fotografia do projeto.")
+        if photo in self._pending:
+            raise ValueError("Aguarde o realce em andamento antes de alterar esta foto.")
         document = self._document()
 
         def apply() -> dict:
@@ -248,12 +255,9 @@ class CatalogCommands:
                 image = store.image(entry)
                 return {"comparison": preview(image), "comparison_size": image.size}
             elif action == "open":
-                document.maps = {identifier: store.image(entry)}
-                document.selected_map = identifier
-                document.provenance = entry
-                if entry.get("adjustments"):
-                    document.history = []
-                    document.cursor = 0
+                self._activate_result(document, store, identifier)
+                document.history = []
+                document.cursor = 0
                 self._record(document)
             else:
                 raise ValueError("Ação de resultado inválida.")

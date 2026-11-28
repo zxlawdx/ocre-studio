@@ -39,6 +39,7 @@ class Session:
     history: list[dict] = field(default_factory=list)
     cursor: int = 0
     result: str = "original"
+    checkpoints: list[str] = field(default_factory=list)
     sha256: str = ""
     view: dict = field(default_factory=dict)
 
@@ -74,6 +75,7 @@ class Catalog:
     dirty: bool = True
     queue: list[dict] = field(default_factory=list)
     tabs: list[str] = field(default_factory=list)
+    active_photo: str | None = None
 
     @classmethod
     def scan(cls, root: Path, recursive: bool = True, name: str = "") -> Catalog:
@@ -150,6 +152,7 @@ class Catalog:
                 "presets": self.presets,
                 "queue": self.queue,
                 "tabs": self.tabs,
+                "active_photo": self.active_photo,
                 "sessions": {key: vars_for_session(value) for key, value in self.sessions.items()},
             },
         )
@@ -180,6 +183,7 @@ class Catalog:
             False,
             data.get("queue", []) if isinstance(data.get("queue", []), list) else [],
             [key for key in data.get("tabs", []) if key in photos],
+            data.get("active_photo") if data.get("active_photo") in photos else None,
         )
 
     def summary(self) -> dict:
@@ -204,6 +208,7 @@ def vars_for_session(session: Session) -> dict:
         "history": session.history,
         "cursor": session.cursor,
         "result": session.result,
+        "checkpoints": session.checkpoints,
         "sha256": session.sha256,
         "view": session.view,
     }

@@ -27,20 +27,25 @@ export class CatalogView {
         this.statuses = new Map();
         this.expanded = new Set();
         this.limit = PAGE;
+        this.treeLimit = PAGE;
         this.explorer = root.querySelector("#explorer");
         this.gallery = root.querySelector("#gallery");
         this.search = root.querySelector("#photo-search");
-        this.search.addEventListener("input", () => { this.limit = PAGE; this.render(); }, { signal });
+        this.search.addEventListener("input", () => { this.limit = PAGE; this.treeLimit = PAGE; this.render(); }, { signal });
         for (const region of [this.explorer, this.gallery]) {
             region.addEventListener("click", (event) => {
                 const key = event.target.closest("[data-photo]")?.dataset.photo;
                 if (key !== undefined) {
                     this.select(key, event);
-                    if (region === this.gallery && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
+                    if (!event.ctrlKey && !event.shiftKey && !event.metaKey) {
                         this.open(key);
                     }
                 }
-                if (event.target.closest("[data-more]")) { this.limit += PAGE; this.render(); }
+                if (event.target.closest("[data-more]")) {
+                    if (region === this.explorer) this.treeLimit += PAGE;
+                    else this.limit += PAGE;
+                    this.render();
+                }
             }, { signal });
             region.addEventListener("keydown", (event) => {
                 if (event.key.toLowerCase() === "a" && (event.ctrlKey || event.metaKey)) {
@@ -55,10 +60,6 @@ export class CatalogView {
                 }
             }, { signal });
         }
-        this.explorer.addEventListener("dblclick", (event) => {
-            const key = event.target.closest("[data-photo]")?.dataset.photo;
-            if (key !== undefined) this.open(key);
-        }, { signal });
         this.explorer.addEventListener("contextmenu", (event) => {
             const key = event.target.closest("[data-photo]")?.dataset.photo;
             if (key === undefined) return;
@@ -81,14 +82,15 @@ export class CatalogView {
         signal.addEventListener("abort", () => this.observer.disconnect(), { once: true });
     }
 
-    apply(catalog) {
-        const same = catalog?.root === this.catalog?.root;
+    apply(catalog, reset = false) {
+        const same = !reset && catalog?.root === this.catalog?.root;
         this.catalog = catalog;
         if (!same) {
             this.selected.clear();
             this.expanded.clear();
             this.tabs = catalog?.tabs?.slice() ?? [];
             this.limit = PAGE;
+            this.treeLimit = PAGE;
             this.photo = null;
             this.statuses.clear();
         }
@@ -136,34 +138,51 @@ export class CatalogView {
         const photos = this.matching();
         const searching = this.search.value.trim() !== "";
         const sprite = this.root.dataset.icons;
-        const folders = new Map([["", this.explorer]]);
-        for (const key of photos.slice(0, this.limit)) {
-            let directory = "";
+        const tree = { folders: new Map(), files: [] };
+        for (const key of photos) {
+            let folder = tree;
             for (const part of key.split("/").slice(0, -1)) {
-                const parent = directory;
-                directory = parent ? `${parent}/${part}` : part;
-                if (!folders.has(directory)) {
-                    const details = element("details");
-                    const folderKey = directory;
-                    details.open = this.expanded.has(folderKey) || searching;
-                    if (!searching) details.addEventListener("toggle", () => {
-                        if (details.open) this.expanded.add(folderKey);
-                        else this.expanded.delete(folderKey);
-                    });
-                    const summary = element("summary", "", { title: folderKey });
-                    summary.append(icon(sprite, "chevron", "folder-chevron"), icon(sprite, "folder"),
-                        element("span", part, { class: "catalog-name" }));
-                    details.append(summary);
-                    folders.get(parent).append(details);
-                    folders.set(folderKey, details);
-                }
+                if (!folder.folders.has(part)) folder.folders.set(part, { folders: new Map(), files: [] });
+                folder = folder.folders.get(part);
             }
-            const row = element("button", "", {
-                "data-photo": key, class: "photo-row", type: "button", title: key
-            });
-            row.append(icon(sprite, "image", "photo-icon"), icon(sprite, "check", "photo-check"),
-                element("span", basename(key), { class: "catalog-name" }));
-            folders.get(directory).append(row);
+            folder.files.push(key);
+        }
+        const appendFolder = (folder, parent, path) => {
+            for (const [name, child] of [...folder.folders].sort(([a], [b]) => a.localeCompare(b))) {
+                const folderKey = path ? `${path}/${name}` : name;
+                const details = element("details");
+                details.open = this.expanded.has(folderKey) || searching || this.photo?.startsWith(`${folderKey}/`);
+                const summary = element("summary", "", { title: folderKey });
+                summary.append(icon(sprite, "chevron", "folder-chevron"), icon(sprite, "folder"),
+                    element("span", name, { class: "catalog-name" }));
+                details.append(summary);
+                const renderChildren = () => {
+                    if (details.children.length === 1) appendFolder(child, details, folderKey);
+                };
+                if (details.open) renderChildren();
+                details.addEventListener("toggle", () => {
+                    if (details.open) {
+                        if (!searching) this.expanded.add(folderKey);
+                        renderChildren();
+                    } else this.expanded.delete(folderKey);
+                    this.update();
+                });
+                parent.append(details);
+            }
+            for (const key of folder.files.slice(0, this.treeLimit)) {
+                const row = element("button", "", {
+                    "data-photo": key, class: "photo-row", type: "button", title: key
+                });
+                row.append(icon(sprite, "image", "photo-icon"), icon(sprite, "check", "photo-check"),
+                    element("span", basename(key), { class: "catalog-name" }));
+                parent.append(row);
+            }
+            if (folder.files.length > this.treeLimit) {
+                parent.append(element("button", "Mostrar mais fotografias", { "data-more": "", type: "button" }));
+            }
+        };
+        appendFolder(tree, this.explorer, "");
+        for (const key of photos.slice(0, this.limit)) {
             const frame = element("button", "", { "data-photo": key, type: "button", title: key });
             const image = element("img", "", { "data-thumbnail": key, alt: "" });
             frame.append(image, element("span", basename(key)));
@@ -174,7 +193,6 @@ export class CatalogView {
             this.explorer.append(element("p", this.catalog ? "Nenhuma fotografia encontrada." : "Abra uma pasta como projeto.", { class: "muted" }));
         }
         if (photos.length > this.limit) {
-            this.explorer.append(element("button", "Mostrar mais fotografias", { "data-more": "", type: "button" }));
             this.gallery.append(element("button", "Mais fotografias", { "data-more": "", type: "button" }));
         }
         this.update();
@@ -198,6 +216,16 @@ export class CatalogView {
     activate(key) {
         this.photo = key;
         if (key && !this.tabs.includes(key)) this.tabs.push(key);
+        if (key) {
+            let folder = this.explorer;
+            for (const part of key.split("/").slice(0, -1)) {
+                const details = [...folder.children].find((node) =>
+                    node.matches("details") && node.firstElementChild.lastElementChild.textContent === part);
+                if (!details) break;
+                details.open = true;
+                folder = details;
+            }
+        }
         this.renderTabs();
         this.update();
     }
