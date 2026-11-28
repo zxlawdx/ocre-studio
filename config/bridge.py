@@ -490,7 +490,7 @@ class EditorBridge(CatalogCommands, BaseBridge):
             self._infer(
                 working, preset, strength, region, device, announce=announce, input_image=source
             )
-        if preset == "estrutural" and (previous or document.cursor):
+        if preset == "estrutural":
             import cv2
 
             pixels = np.asarray(source)

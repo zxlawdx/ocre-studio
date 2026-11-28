@@ -48,3 +48,46 @@ def test_frozen_registry_uses_user_data_and_honors_explicit_override(
     override = tmp_path / "diagnostics"
     monkeypatch.setenv("OCRE_MODEL_DIR", str(override))
     assert NativeModelRegistry().directory == override
+
+
+def test_structural_then_chromatic_preserves_the_first_stage(tmp_path: Path) -> None:
+    from PIL import Image
+
+    from apps.editor.service import ImageDocument
+    from config.wsgi import create_app
+
+    app = create_app()
+    try:
+        bridge = app.bridge
+        registry = bridge._workspace.native_models
+        if not registry.available():
+            pytest.skip("Native checkpoints have not been provisioned.")
+        source = tmp_path / "color.png"
+        pixels = np.random.default_rng(17).integers(45, 190, (54, 62, 3), dtype=np.uint8)
+        Image.fromarray(pixels).save(source)
+        document = ImageDocument.open(source)
+        session = bridge._session()
+        first = bridge._enhance_checkpoint(
+            document, "estrutural", 0.85, None, "cpu", announce=False
+        )
+        bridge._select_checkpoint(document, session, first)
+        structure = np.asarray(document.render()).astype(np.int16)
+        original = pixels.astype(np.int16)
+        unclipped = (structure > 0).all(axis=-1) & (structure < 255).all(axis=-1)
+        np.testing.assert_array_equal(
+            (structure[..., 0] - structure[..., 1])[unclipped],
+            (original[..., 0] - original[..., 1])[unclipped],
+        )
+        assert np.any(structure != original) and np.any(structure[..., 0] != structure[..., 1])
+        second = bridge._enhance_checkpoint(
+            document, "cromatico", 0.85, None, "cpu", announce=False
+        )
+        bridge._select_checkpoint(document, session, second)
+        model = registry.model("cpu")
+        expected = model.process(structure.astype(np.uint8), None, 0.85)["cromatico"]
+        chromatic_alone = model.process(pixels, None, 0.85)["cromatico"]
+        np.testing.assert_array_equal(np.asarray(document.render()), expected)
+        assert not np.array_equal(expected, chromatic_alone)
+        assert session.checkpoints == [first["id"], second["id"]]
+    finally:
+        app.stop()

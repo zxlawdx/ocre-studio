@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.4
+
+- O Realce de estruturas preserva a cor da imagem ativa desde a primeira etapa. O Realce cromático usa essa versão como entrada, e a etapa estrutural continua disponível em Resultados.
+
 ## 0.1.0-alpha.3
 
 - **Salvar imagem** grava a etapa ativa em PNG, JPEG ou TIFF no destino escolhido.
